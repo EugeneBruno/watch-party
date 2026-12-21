@@ -128,6 +128,7 @@ export default function ScreenSharePlayer({
           ],
         },
       });
+      
 
       peerRef.current = peer;
 
