@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { Send, Users, Copy, Check, Film, Crown, PlaySquare, MonitorUp } from 'lucide-react';
 import YouTubePlayer from '@/components/YouTubePlayer';
@@ -29,7 +29,7 @@ interface FloatingReaction {
 
 const REACTIONS = ['😂', '🔥', '😮', '❤️', '👏'];
 
-export default function RoomPage() {
+function RoomContent() {
   const { id: roomId } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -66,14 +66,14 @@ export default function RoomPage() {
       if (res?.room) {
         setUsers(res.room.users);
         setInitialVideoId(res.room.videoId || null);
-        setMode(res.room.mode || 'youtube')
+        setMode(res.room.mode || 'youtube');
         setMySocketId(socket.id || '');
       }
     });
 
     socket.on('mode_changed', ({ mode: nextMode }: { mode: 'youtube' | 'screen' }) => {
-        setMode(nextMode);
-      });
+      setMode(nextMode);
+    });
 
     socket.on('user_joined', ({ user, users }) => {
       setUsers(users);
@@ -245,7 +245,6 @@ export default function RoomPage() {
               users={users}
             />
           )}
-          
 
           {/* Floating Emoji Reactions */}
           <div className="pointer-events-none absolute bottom-4 right-6 flex flex-col items-end gap-1 z-20">
@@ -332,5 +331,19 @@ export default function RoomPage() {
         </form>
       </aside>
     </div>
+  );
+}
+
+export default function RoomPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-dvh bg-zinc-950 text-zinc-400 flex items-center justify-center text-sm">
+          Loading room...
+        </div>
+      }
+    >
+      <RoomContent />
+    </Suspense>
   );
 }
