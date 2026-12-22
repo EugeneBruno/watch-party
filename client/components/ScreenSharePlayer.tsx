@@ -118,22 +118,22 @@ export default function ScreenSharePlayer({
             ...(process.env.NEXT_PUBLIC_TURN_USERNAME && process.env.NEXT_PUBLIC_TURN_PASSWORD
               ? [
                   {
-                    urls: 'turn:global.relay.metered.ca:80',
+                    urls: 'turn:standard.relay.metered.ca:80',
                     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
                     credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
                   },
                   {
-                    urls: 'turn:global.relay.metered.ca:80?transport=tcp',
+                    urls: 'turn:standard.relay.metered.ca:80?transport=tcp',
                     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
                     credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
                   },
                   {
-                    urls: 'turn:global.relay.metered.ca:443',
+                    urls: 'turn:standard.relay.metered.ca:443',
                     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
                     credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
                   },
                   {
-                    urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+                    urls: 'turns:standard.relay.metered.ca:443?transport=tcp',
                     username: process.env.NEXT_PUBLIC_TURN_USERNAME,
                     credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
                   },
