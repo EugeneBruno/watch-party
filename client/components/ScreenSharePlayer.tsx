@@ -116,19 +116,24 @@ export default function ScreenSharePlayer({
           iceServers: [
             { urls: 'stun:stun.l.google.com:19302' },
             { urls: 'stun:stun1.l.google.com:19302' },
-            ...(process.env.NEXT_PUBLIC_TURN_URL
-                ? [
-                    {
-                        urls: process.env.NEXT_PUBLIC_TURN_URL,
-                        username: process.env.NEXT_PUBLIC_TURN_USERNAME,
-                        credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
-                    },  
+            ...(process.env.NEXT_PUBLIC_TURN_USERNAME && process.env.NEXT_PUBLIC_TURN_PASSWORD
+              ? [
+                  {
+                    urls: [
+                      process.env.NEXT_PUBLIC_TURN_URL || 'turn:global.relay.metered.ca:80',
+                      'turn:global.relay.metered.ca:80?transport=tcp',
+                      'turn:global.relay.metered.ca:443',
+                      'turns:global.relay.metered.ca:443?transport=tcp',
+                    ],
+                    username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+                    credential: process.env.NEXT_PUBLIC_TURN_PASSWORD,
+                  },
                 ]
-           :[])
+              : []),
           ],
         },
       });
-      
+
 
       peerRef.current = peer;
 
@@ -389,7 +394,8 @@ export default function ScreenSharePlayer({
           ref={videoRef}
           autoPlay
           playsInline
-          controls={!isHost && status === 'live'}
+          muted
+          controls={false}
           className={`w-full h-full object-contain ${
             status === 'live' ? 'block' : 'hidden'
           }`}
