@@ -327,7 +327,7 @@ function RoomContent() {
       >
         {/* Top Bar (Hidden in mobile landscape so video fills screen) */}
         {!isMobileLandscape && (
-          <header className="flex items-center justify-between px-4 py-2.5 bg-zinc-900/80 border-b border-zinc-800 z-10 shrink-0">
+          <header className="flex items-center justify-between px-4 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] bg-zinc-900/80 border-b border-zinc-800 z-10 shrink-0">
             <div className="flex items-center gap-2 text-sm font-medium">
               <Film className="w-4 h-4 text-indigo-400" />
               <span>Room:</span>
@@ -380,7 +380,7 @@ function RoomContent() {
         {/* Video Container */}
         <div
           className={`relative w-full min-h-0 bg-black ${
-            isMobileLandscape ? 'flex-1 h-full' : 'aspect-video lg:aspect-auto lg:flex-1'
+            isMobileLandscape ? 'flex-1 h-full' : 'aspect-[16/10] sm:aspect-video lg:aspect-auto lg:flex-1'
           }`}
         >
           {mode === 'youtube' ? (
@@ -528,7 +528,7 @@ function RoomContent() {
         )}
 
         {/* Message Input */}
-        <form onSubmit={handleSend} className="p-2.5 border-t border-zinc-800 flex gap-2 shrink-0">
+        <form onSubmit={handleSend} className="p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-zinc-800 flex gap-2 shrink-0">
           <input
             type="text"
             value={input}

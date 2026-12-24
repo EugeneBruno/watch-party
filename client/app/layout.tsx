@@ -24,10 +24,10 @@ export const metadata: Metadata = {
   title: 'WatchRoom',
   description: 'Watch YouTube and live screen shares together in sync.',
   appleWebApp: {
-    capable: true,
-    statusBarStyle: 'black-translucent',
-    title: 'WatchRoom',
-  },
+  capable: true,
+  statusBarStyle: 'black',
+  title: 'WatchRoom',
+},
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
