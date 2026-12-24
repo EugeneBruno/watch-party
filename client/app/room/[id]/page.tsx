@@ -45,20 +45,19 @@ function RoomContent() {
   const [initialVideoId, setInitialVideoId] = useState<string | null>(null);
   const [mySocketId, setMySocketId] = useState<string>('');
   const [mode, setMode] = useState<'youtube' | 'screen'>('youtube');
+  const [displayName, setDisplayName] = useState(userName);
+  const [nameDraft, setNameDraft] = useState('');
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
-    if (!userName) {
-      router.replace('/');
-      return;
-    }
+    if (!displayName) return;
 
     const socket = getSocket();
     socket.connect();
 
-    socket.emit('join_room', { roomId, userName }, (res: any) => {
+    socket.emit('join_room', { roomId, userName: displayName }, (res: any) => {
       if (res?.error) {
         setError(res.error);
         return;
@@ -125,7 +124,7 @@ function RoomContent() {
       socket.removeAllListeners();
       socket.disconnect();
     };
-  }, [roomId, userName, router]);
+  }, [roomId, displayName]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -161,6 +160,46 @@ function RoomContent() {
   };
 
   const isHost = users.some((u) => u.socketId === mySocketId && u.isHost);
+
+  if (!displayName) {
+    return (
+      <div className="h-dvh bg-zinc-950 text-zinc-100 flex items-center justify-center p-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const trimmed = nameDraft.trim();
+            if (!trimmed) return;
+            setDisplayName(trimmed);
+            router.replace(`/room/${roomId}?name=${encodeURIComponent(trimmed)}`);
+          }}
+          className="w-full max-w-sm bg-zinc-900 border border-zinc-800 rounded-2xl p-6 space-y-4 shadow-xl"
+        >
+          <div className="flex items-center gap-2 text-indigo-400">
+            <Film className="w-5 h-5" />
+            <h1 className="text-base font-semibold text-zinc-100">Join Watch Party</h1>
+          </div>
+          <p className="text-xs text-zinc-400">
+            Room: <code className="text-indigo-300 bg-zinc-950 px-2 py-0.5 rounded">{roomId}</code>
+          </p>
+          <input
+            type="text"
+            value={nameDraft}
+            onChange={(e) => setNameDraft(e.target.value)}
+            placeholder="Enter your name"
+            autoFocus
+            maxLength={24}
+            className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-500"
+          />
+          <button
+            type="submit"
+            className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-sm font-medium rounded-xl transition"
+          >
+            Join Room
+          </button>
+        </form>
+      </div>
+    );
+  }
 
   if (error) {
     return (
