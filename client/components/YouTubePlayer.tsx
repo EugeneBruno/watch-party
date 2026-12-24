@@ -15,6 +15,7 @@ interface YouTubePlayerProps {
   roomId: string;
   isHost: boolean;
   initialVideoId: string | null;
+  isMobileLandscape?:  boolean;
 }
 
 function extractYouTubeId(input: string): string | null {
@@ -30,6 +31,7 @@ export default function YouTubePlayer({
   roomId,
   isHost,
   initialVideoId,
+  isMobileLandscape = false,
 }: YouTubePlayerProps) {
   const playerContainerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
@@ -209,37 +211,38 @@ export default function YouTubePlayer({
   return (
     <div className="flex flex-col h-full w-full bg-black min-h-0">
       {/* URL Bar */}
-      <form
-        onSubmit={handleLoadVideo}
-        className="flex items-center gap-2 px-3 py-2 bg-zinc-900/90 border-b border-zinc-800 shrink-0"
-      >
-        <Link2 className="w-4 h-4 text-zinc-400 shrink-0" />
-        <input
-          type="text"
-          value={urlInput}
-          onChange={(e) => setUrlInput(e.target.value)}
-          placeholder="Paste YouTube URL (e.g., https://youtu.be/...)"
-          className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
-        />
-        <button
-          type="submit"
-          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-xs font-medium rounded-lg transition shrink-0"
+      {!isMobileLandscape && (
+        <form
+          onSubmit={handleLoadVideo}
+          className="flex items-center gap-2 px-3 py-2 bg-zinc-900/90 border-b border-zinc-800 shrink-0"
         >
-          Load
-        </button>
-        {!isHost && videoId && (
+          <Link2 className="w-4 h-4 text-zinc-400 shrink-0" />
+          <input
+            type="text"
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            placeholder="Paste YouTube URL (e.g., https://youtu.be/...)"
+            className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500"
+          />
           <button
-            type="button"
-            onClick={handleManualResync}
-            title="Sync with Host"
-            className="flex items-center gap-1 px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-xs rounded-lg transition shrink-0"
+            type="submit"
+            className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-xs font-medium rounded-lg transition shrink-0"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sync</span>
+            Load
           </button>
-        )}
-      </form>
-
+          {!isHost && videoId && (
+            <button
+              type="button"
+              onClick={handleManualResync}
+              title="Sync with Host"
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-xs rounded-lg transition shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sync</span>
+            </button>
+          )}
+        </form>
+      )}
       {/* Player Area */}
       <div className="relative flex-1 w-full bg-black min-h-0">
         {!videoId ? (

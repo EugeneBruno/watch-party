@@ -10,6 +10,7 @@ interface ScreenSharePlayerProps {
   roomId: string;
   isHost: boolean;
   users: Array<{ socketId: string; name: string; peerId?: string | null; isHost: boolean }>;
+  isMobileLandscape?: boolean;
 }
 
 type QualityPreset = '480p' | '720p' | '1080p';
@@ -45,6 +46,7 @@ export default function ScreenSharePlayer({
   roomId,
   isHost,
   users,
+  isMobileLandscape = false,
 }: ScreenSharePlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const peerRef = useRef<Peer | null>(null);
@@ -90,7 +92,6 @@ export default function ScreenSharePlayer({
 
   const callViewer = (viewerPeerId: string, stream: MediaStream) => {
     if (!peerRef.current) return;
-    // If an old call exists for this peer, close it first so reconnects always work
     if (callsRef.current[viewerPeerId]) {
       callsRef.current[viewerPeerId].close();
       delete callsRef.current[viewerPeerId];
@@ -143,7 +144,6 @@ export default function ScreenSharePlayer({
         },
       });
 
-
       peerRef.current = peer;
 
       peer.on('open', (id) => {
@@ -152,13 +152,11 @@ export default function ScreenSharePlayer({
         const socket = getSocket();
         socket.emit('register_peer', { roomId, peerId: id });
 
-        // Viewer automatically asks Host for the stream as soon as PeerJS is ready
         if (!isHost) {
           socket.emit('request_screen_share', { roomId, viewerPeerId: id });
         }
       });
 
-      // Viewer receives incoming stream from PC Host
       peer.on('call', (call) => {
         setStatus('connecting');
         call.answer();
@@ -176,7 +174,6 @@ export default function ScreenSharePlayer({
               setIsMutedOverlay(false);
             })
             .catch(() => {
-              // Autoplay with sound blocked -> start muted immediately so video plays live
               video.muted = true;
               video.play().catch(() => {});
               setStatus('live');
@@ -204,7 +201,6 @@ export default function ScreenSharePlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId]);
 
-  // Socket listeners for screen-share lifecycle
   useEffect(() => {
     const socket = getSocket();
 
@@ -273,14 +269,12 @@ export default function ScreenSharePlayer({
         stopSharing();
       });
 
-      // Call every viewer currently in the room that already has a peerId
       users.forEach((u) => {
         if (u.peerId && u.peerId !== myPeerId) {
           callViewer(u.peerId, stream);
         }
       });
 
-      // Also broadcast so any viewer whose peerId wasn't in `users` yet immediately requests the stream
       getSocket().emit('screen_share_started', {
         roomId,
         hostPeerId: myPeerId,
@@ -320,82 +314,84 @@ export default function ScreenSharePlayer({
 
   return (
     <div className="flex flex-col h-full w-full bg-black min-h-0">
-      {/* Host Controls Bar */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-zinc-900/90 border-b border-zinc-800 shrink-0">
-        {isHost ? (
-          <>
-            <div className="flex items-center gap-2">
-              {!isSharing ? (
+      {/* Host Controls Bar (Hidden in mobile landscape so video fills screen) */}
+      {!isMobileLandscape && (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 bg-zinc-900/90 border-b border-zinc-800 shrink-0">
+          {isHost ? (
+            <>
+              <div className="flex items-center gap-2">
+                {!isSharing ? (
+                  <button
+                    onClick={startSharing}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-xs font-medium rounded-lg transition"
+                  >
+                    <MonitorUp className="w-3.5 h-3.5" />
+                    Share VLC Window
+                  </button>
+                ) : (
+                  <button
+                    onClick={stopSharing}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-xs font-medium rounded-lg transition"
+                  >
+                    <StopCircle className="w-3.5 h-3.5" />
+                    Stop Sharing
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
+                <Wifi className="w-3.5 h-3.5 text-zinc-400 mx-1 hidden sm:block" />
+                {(['480p', '720p', '1080p'] as QualityPreset[]).map((q) => (
+                  <button
+                    key={q}
+                    onClick={() => handleQualityChange(q)}
+                    className={`px-2 py-1 text-[11px] rounded-md transition ${
+                      quality === q
+                        ? 'bg-indigo-600 text-white font-medium'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {QUALITY_CONFIG[q].label}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="flex items-center justify-between w-full">
+              <div className="flex items-center gap-2 text-xs text-zinc-400">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    status === 'live'
+                      ? 'bg-emerald-400'
+                      : status === 'reconnecting'
+                      ? 'bg-amber-400 animate-pulse'
+                      : 'bg-zinc-600'
+                  }`}
+                />
+                <span>
+                  {status === 'live'
+                    ? 'Watching live screen share'
+                    : status === 'connecting'
+                    ? 'Connecting to host stream...'
+                    : status === 'reconnecting'
+                    ? 'Reconnecting...'
+                    : 'Waiting for Host to share VLC window...'}
+                </span>
+              </div>
+
+              {status === 'live' && isMutedOverlay && (
                 <button
-                  onClick={startSharing}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-xs font-medium rounded-lg transition"
+                  onClick={handleUnmute}
+                  className="flex items-center gap-1 px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-semibold rounded-md transition"
                 >
-                  <MonitorUp className="w-3.5 h-3.5" />
-                  Share VLC Window
-                </button>
-              ) : (
-                <button
-                  onClick={stopSharing}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 hover:bg-red-500 text-xs font-medium rounded-lg transition"
-                >
-                  <StopCircle className="w-3.5 h-3.5" />
-                  Stop Sharing
+                  <VolumeX className="w-3.5 h-3.5" />
+                  Unmute
                 </button>
               )}
             </div>
-
-            <div className="flex items-center gap-1 bg-zinc-950 p-1 rounded-lg border border-zinc-800">
-              <Wifi className="w-3.5 h-3.5 text-zinc-400 mx-1 hidden sm:block" />
-              {(['480p', '720p', '1080p'] as QualityPreset[]).map((q) => (
-                <button
-                  key={q}
-                  onClick={() => handleQualityChange(q)}
-                  className={`px-2 py-1 text-[11px] rounded-md transition ${
-                    quality === q
-                      ? 'bg-indigo-600 text-white font-medium'
-                      : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  {QUALITY_CONFIG[q].label}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : (
-          <div className="flex items-center justify-between w-full">
-            <div className="flex items-center gap-2 text-xs text-zinc-400">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  status === 'live'
-                    ? 'bg-emerald-400'
-                    : status === 'reconnecting'
-                    ? 'bg-amber-400 animate-pulse'
-                    : 'bg-zinc-600'
-                }`}
-              />
-              <span>
-                {status === 'live'
-                  ? 'Watching live screen share'
-                  : status === 'connecting'
-                  ? 'Connecting to host stream...'
-                  : status === 'reconnecting'
-                  ? 'Reconnecting...'
-                  : 'Waiting for Host to share VLC window...'}
-              </span>
-            </div>
-
-            {status === 'live' && isMutedOverlay && (
-              <button
-                onClick={handleUnmute}
-                className="flex items-center gap-1 px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-black text-[11px] font-semibold rounded-md transition"
-              >
-                <VolumeX className="w-3.5 h-3.5" />
-                Unmute
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* Video Stage */}
       <div className="relative flex-1 w-full bg-black min-h-0 flex items-center justify-center">

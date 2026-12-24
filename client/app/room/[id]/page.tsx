@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
-import { Send, Users, Copy, Check, Film, Crown, PlaySquare, MonitorUp, MessageSquare, X, } from 'lucide-react';
+import { Send, Users, Copy, Check, Film, Crown, PlaySquare, MonitorUp, MessageSquare, X, Maximize,Minimize, } from 'lucide-react';
 import YouTubePlayer from '@/components/YouTubePlayer';
 import ScreenSharePlayer from '@/components/ScreenSharePlayer';
 import { getSocket } from '@/lib/socket';
@@ -52,7 +52,9 @@ function RoomContent() {
   const [isMobileLandscape, setIsMobileLandscape] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<ChatMessage | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
+  const stageRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const autoCloseTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -67,6 +69,25 @@ function RoomContent() {
   useEffect(() => {
     isMobileLandscapeRef.current = isMobileLandscape;
   }, [isMobileLandscape]);
+
+  // Listen for fullscreen changes
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await stageRef.current?.requestFullscreen?.();
+      } else {
+        await document.exitFullscreen?.();
+      }
+    } catch {
+      // iOS Safari/Brave blocks arbitrary element fullscreen; silently ignore
+    }
+  };
 
   // Detect mobile landscape (wide & short viewport)
   useEffect(() => {
@@ -292,7 +313,10 @@ function RoomContent() {
   }
 
   return (
-    <div className="relative h-dvh bg-zinc-950 text-zinc-100 flex flex-col lg:flex-row overflow-hidden">
+    <div
+      ref={stageRef}
+      className="relative h-dvh bg-zinc-950 text-zinc-100 flex flex-col lg:flex-row overflow-hidden"
+    >
       {/* VIDEO STAGE: Full screen in mobile landscape, 16:9 stacked in portrait, 75% on desktop */}
       <section
         className={`relative bg-black flex flex-col shrink-0 ${
@@ -364,12 +388,14 @@ function RoomContent() {
               roomId={roomId}
               isHost={isHost}
               initialVideoId={initialVideoId}
+              isMobileLandscape={isMobileLandscape}
             />
           ) : (
             <ScreenSharePlayer
               roomId={roomId}
               isHost={isHost}
               users={users}
+              isMobileLandscape={isMobileLandscape}
             />
           )}
 
@@ -382,15 +408,28 @@ function RoomContent() {
             ))}
           </div>
 
-          {/* Mobile Landscape: Floating Chat Toggle Button (top-right) */}
+          {/* Mobile Landscape: Floating Fullscreen + Chat Toggle Buttons (top-right) */}
           {isMobileLandscape && !drawerOpen && (
-            <button
-              onClick={openDrawer}
-              className="absolute top-3 right-3 z-30 flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900/75 hover:bg-zinc-800/90 backdrop-blur-md border border-zinc-700/70 rounded-full text-xs text-white shadow-lg transition"
-            >
-              <MessageSquare className="w-3.5 h-3.5 text-indigo-400" />
-              Chat
-            </button>
+            <div className="absolute top-3 right-3 z-30 flex items-center gap-2">
+              <button
+                onClick={toggleFullscreen}
+                className="p-2 bg-zinc-900/75 hover:bg-zinc-800/90 backdrop-blur-md border border-zinc-700/70 rounded-full text-white shadow-lg transition"
+                aria-label="Toggle fullscreen"
+              >
+                {isFullscreen ? (
+                  <Minimize className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <button
+                onClick={openDrawer}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900/75 hover:bg-zinc-800/90 backdrop-blur-md border border-zinc-700/70 rounded-full text-xs text-white shadow-lg transition"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-indigo-400" />
+                Chat
+              </button>
+            </div>
           )}
 
           {/* Mobile Landscape: Pop-up Chat Notification Toast */}
