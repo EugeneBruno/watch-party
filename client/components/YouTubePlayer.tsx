@@ -42,6 +42,12 @@ export default function YouTubePlayer({
   const [unlocked, setUnlocked] = useState(false); // Mobile autoplay unlock
   const [bufferingUsers, setBufferingUsers] = useState<Record<string, string>>({});
 
+  useEffect(() => {
+    if (initialVideoId){
+      setVideoId(initialVideoId);
+    }
+  }, [initialVideoId]);
+
   // Helper to temporarily suppress outgoing events when applying remote sync
   const runSyncedAction = (fn: () => void) => {
     isSyncingRef.current = true;
@@ -197,9 +203,7 @@ export default function YouTubePlayer({
 
   const handleUnlockAndSync = () => {
     setUnlocked(true);
-    if (playerRef.current) {
-      getSocket().emit('request_sync', { roomId });
-    }
+    getSocket().emit('request_sync', { roomId });
   };
 
   const handleManualResync = () => {
