@@ -24,6 +24,7 @@ const io = new Server(server, {
     origin: CLIENT_URL,
     methods: ['GET', 'POST'],
   },
+  maxHttpBufferSize: 5e6,
 });
 
 /**
@@ -153,6 +154,25 @@ io.on('connection', (socket) => {
       senderId: socket.id,
       senderName: socket.data.userName || 'Guest',
       text: text.trim().slice(0, 500),
+      timestamp: Date.now(),
+    };
+    io.to(roomId).emit('receive_message', message);
+  });
+
+  // 2b. Voice Note Message
+  socket.on('send_voice_note', ({ roomId, audioData, mimeType, duration }) => {
+    if (!roomId || !audioData) return;
+    // Basic guard: reject anything suspiciously huge (> 4MB base64 string)
+    if (typeof audioData !== 'string' || audioData.length > 4_000_000) return;
+
+    const message = {
+      id: `vn-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      senderId: socket.id,
+      senderName: socket.data.userName || 'Guest',
+      text: '',
+      audioData,
+      mimeType: mimeType || 'audio/webm',
+      duration: Math.min(Math.max(Number(duration) || 0, 1), 60),
       timestamp: Date.now(),
     };
     io.to(roomId).emit('receive_message', message);

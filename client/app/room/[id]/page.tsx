@@ -2,10 +2,11 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
-import { Send, Users, Copy, Check, Film, Crown, PlaySquare, MonitorUp, MessageSquare, X, Maximize,Minimize, } from 'lucide-react';
+import {Send, Users, Copy,  Check,Film,  Crown, PlaySquare,  MonitorUp,  MessageSquare,  X,  Maximize,  Minimize,  Mic,  Trash2,} from 'lucide-react';
 import YouTubePlayer from '@/components/YouTubePlayer';
 import ScreenSharePlayer from '@/components/ScreenSharePlayer';
 import RoomSkeleton from '@/components/RoomSkeleton';
+import VoiceNoteBubble from '@/components/VoiceNoteBubble';
 import { getSocket } from '@/lib/socket';
 
 interface User {
@@ -21,6 +22,9 @@ interface ChatMessage {
   text: string;
   timestamp: number;
   system?: boolean;
+  audioData?: string;
+  mimeType?: string;
+  duration?: number;
 }
 
 interface FloatingReaction {
@@ -39,6 +43,14 @@ function RoomContent() {
   const [users, setUsers] = useState<User[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const recordSecondsRef = useRef(0);
+  const cancelRecordRef = useRef(false);
+
   const [typingUser, setTypingUser] = useState<string | null>(null);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [copied, setCopied] = useState(false);
@@ -134,6 +146,95 @@ function RoomContent() {
       if (autoCloseTimerRef.current) clearTimeout(autoCloseTimerRef.current);
     };
   }, [isMobileLandscape, drawerOpen, resetAutoCloseTimer]);
+
+  const getSupportedAudioMime = () => {
+    if (typeof MediaRecorder === 'undefined') return '';
+    const candidates = [
+      'audio/mp4',
+      'audio/webm;codecs=opus',
+      'audio/webm',
+    ];
+    return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || '';
+  };
+
+  const stopRecordTimer = () => {
+    if (recordIntervalRef.current) {
+      clearInterval(recordIntervalRef.current);
+      recordIntervalRef.current = null;
+    }
+  };
+
+  const startRecording = async () => {
+    resetAutoCloseTimer();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = getSupportedAudioMime();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      audioChunksRef.current = [];
+      recordSecondsRef.current = 0;
+      cancelRecordRef.current = false;
+      setRecordSeconds(0);
+      setIsRecording(true);
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        stopRecordTimer();
+        stream.getTracks().forEach((t) => t.stop());
+        setIsRecording(false);
+
+        if (cancelRecordRef.current || audioChunksRef.current.length === 0) return;
+
+        const finalType = recorder.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: finalType });
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const base64 = reader.result as string;
+          getSocket().emit('send_voice_note', {
+            roomId,
+            audioData: base64,
+            mimeType: finalType,
+            duration: Math.max(recordSecondsRef.current, 1),
+          });
+          if (isMobileLandscapeRef.current) closeDrawer();
+        };
+        reader.readAsDataURL(blob);
+      };
+
+      recorder.start();
+      recordIntervalRef.current = setInterval(() => {
+        recordSecondsRef.current += 1;
+        setRecordSeconds(recordSecondsRef.current);
+        resetAutoCloseTimer();
+        // Auto-stop at 45s to keep payload light
+        if (recordSecondsRef.current >= 45) {
+          recorder.stop();
+        }
+      }, 1000);
+    } catch {
+      alert('Microphone permission is needed to send voice notes.');
+    }
+  };
+
+  const sendRecording = () => {
+    cancelRecordRef.current = false;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+  };
+
+  const cancelRecording = () => {
+    cancelRecordRef.current = true;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+  };
 
   useEffect(() => {
     if (!displayName) return;
@@ -447,7 +548,9 @@ function RoomContent() {
               className="absolute bottom-4 left-4 z-30 max-w-[70vw] text-left bg-zinc-900/85 hover:bg-zinc-800 backdrop-blur-md border border-indigo-500/50 rounded-2xl px-3.5 py-2 shadow-2xl transition animate-in fade-in slide-in-from-bottom-2"
             >
               <p className="text-[11px] font-semibold text-indigo-400">{toastMsg.senderName}</p>
-              <p className="text-xs text-zinc-100 truncate">{toastMsg.text}</p>
+              <p className="text-xs text-zinc-100 truncate">
+                {toastMsg.audioData ? `🎤 Voice note (${toastMsg.duration || 1}s)` : toastMsg.text}
+              </p>
             </button>
           )}
         </div>
@@ -519,9 +622,17 @@ function RoomContent() {
                 <span className="text-[11px] font-medium text-indigo-400 px-1">
                   {m.senderName}
                 </span>
-                <p className="inline-block max-w-[85%] bg-zinc-950 border border-zinc-800 rounded-2xl rounded-tl-sm px-3 py-1.5 text-zinc-200 break-words">
-                  {m.text}
-                </p>
+                {m.audioData ? (
+                  <VoiceNoteBubble
+                    audioData={m.audioData}
+                    duration={m.duration || 1}
+                    onInteract={resetAutoCloseTimer}
+                  />
+                ) : (
+                  <p className="inline-block max-w-[85%] bg-zinc-950 border border-zinc-800 rounded-2xl rounded-tl-sm px-3 py-1.5 text-zinc-200 break-words">
+                    {m.text}
+                  </p>
+                )}
               </div>
             )
           )}
@@ -535,22 +646,66 @@ function RoomContent() {
           </div>
         )}
 
-        {/* Message Input */}
-        <form onSubmit={handleSend} className="p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-zinc-800 flex gap-2 shrink-0">
-          <input
-            type="text"
-            value={input}
-            onFocus={resetAutoCloseTimer}
-            onChange={(e) => handleInputChange(e.target.value)}
-            placeholder="Say something..."
-            className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
-          />
-          <button
-            type="submit"
-            className="p-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl transition shrink-0"
-          >
-            <Send className="w-4 h-4" />
-          </button>
+        {/* Message / Voice Note Input */}
+        <form
+          onSubmit={handleSend}
+          className="p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-zinc-800 flex gap-2 shrink-0"
+        >
+          {isRecording ? (
+            <>
+              <button
+                type="button"
+                onClick={cancelRecording}
+                aria-label="Cancel recording"
+                className="p-2.5 bg-zinc-800 hover:bg-zinc-700 text-red-400 rounded-xl transition shrink-0"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+              <div className="flex-1 flex items-center gap-2 bg-zinc-950 border border-red-500/40 rounded-xl px-3 py-2 text-sm text-red-300">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                <span className="tabular-nums">
+                  Recording 0:{recordSeconds.toString().padStart(2, '0')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={sendRecording}
+                aria-label="Send voice note"
+                className="p-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl transition shrink-0"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </>
+          ) : (
+            <>
+              <input
+                type="text"
+                value={input}
+                onFocus={resetAutoCloseTimer}
+                onChange={(e) => handleInputChange(e.target.value)}
+                placeholder="Say something..."
+                className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
+              />
+              {input.trim() ? (
+                <button
+                  type="submit"
+                  aria-label="Send message"
+                  className="p-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl transition shrink-0"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startRecording}
+                  aria-label="Record voice note"
+                  className="p-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl transition shrink-0"
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
+              )}
+            </>
+          )}
         </form>
       </aside>
     </div>
