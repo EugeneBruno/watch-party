@@ -23,11 +23,20 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'WatchRoom',
   description: 'Watch YouTube and live screen shares together in sync.',
+  icons: {
+    icon: [
+      { url: '/icon.png', type: 'image/png', sizes: '512x512' },
+    ],
+    shortcut: '/icon.png',
+    apple: [
+      { url: '/apple-icon.png', type: 'image/png', sizes: '180x180' },
+    ],
+  },
   appleWebApp: {
-  capable: true,
-  statusBarStyle: 'black',
-  title: 'WatchRoom',
-},
+    capable: true,
+    statusBarStyle: 'black',
+    title: 'WatchRoom',
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
