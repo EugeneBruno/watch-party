@@ -422,6 +422,13 @@ export default function ScreenSharePlayer({
           </div>
         )}
 
+        {status === 'connecting' && (
+          <div className="absolute inset-0 bg-zinc-900/60 animate-pulse flex flex-col items-center justify-center gap-3 z-10">
+            <div className="w-12 h-12 rounded-full border-2 border-indigo-500/30 border-t-indigo-400 animate-spin" />
+            <p className="text-xs text-zinc-300">Connecting to host stream...</p>
+          </div>
+        )}
+
         {status === 'reconnecting' && (
           <div className="absolute top-3 left-3 flex items-center gap-2 bg-zinc-900/90 border border-amber-500/40 text-amber-300 text-xs px-3 py-1.5 rounded-full">
             <RefreshCw className="w-3.5 h-3.5 animate-spin" />

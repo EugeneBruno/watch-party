@@ -5,6 +5,7 @@ import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { Send, Users, Copy, Check, Film, Crown, PlaySquare, MonitorUp, MessageSquare, X, Maximize,Minimize, } from 'lucide-react';
 import YouTubePlayer from '@/components/YouTubePlayer';
 import ScreenSharePlayer from '@/components/ScreenSharePlayer';
+import RoomSkeleton from '@/components/RoomSkeleton';
 import { getSocket } from '@/lib/socket';
 
 interface User {
@@ -42,6 +43,7 @@ function RoomContent() {
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isJoining, setIsJoining] = useState(true);
   const [initialVideoId, setInitialVideoId] = useState<string | null>(null);
   const [mySocketId, setMySocketId] = useState<string>('');
   const [mode, setMode] = useState<'youtube' | 'screen'>('youtube');
@@ -142,6 +144,7 @@ function RoomContent() {
     socket.emit('join_room', { roomId, userName: displayName }, (res: any) => {
       if (res?.error) {
         setError(res.error);
+        setIsJoining(false);
         return;
       }
       if (res?.room) {
@@ -149,6 +152,7 @@ function RoomContent() {
         setInitialVideoId(res.room.videoId || null);
         setMode(res.room.mode || 'youtube');
         setMySocketId(socket.id || '');
+        setIsJoining(false);
       }
     });
 
@@ -296,6 +300,10 @@ function RoomContent() {
         </form>
       </div>
     );
+  }
+
+  if (isJoining && !error) {
+    return <RoomSkeleton />;
   }
 
   if (error) {
@@ -551,13 +559,7 @@ function RoomContent() {
 
 export default function RoomPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="h-dvh bg-zinc-950 text-zinc-400 flex items-center justify-center text-sm">
-          Loading room...
-        </div>
-      }
-    >
+    <Suspense fallback={<RoomSkeleton />}>
       <RoomContent />
     </Suspense>
   );
