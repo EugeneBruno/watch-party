@@ -547,7 +547,7 @@ function RoomContent() {
           {isMobileLandscape && !drawerOpen && toastMsg && (
             <button
               onClick={openDrawer}
-              className="absolute bottom-4 left-4 z-30 max-w-[70vw] text-left bg-zinc-900/85 hover:bg-zinc-800 backdrop-blur-md border border-indigo-500/50 rounded-2xl px-3.5 py-2 shadow-2xl transition animate-in fade-in slide-in-from-bottom-2"
+              className="absolute bottom-4 right-4 z-30 max-w-[55vw] text-left bg-zinc-900/85 hover:bg-zinc-800 backdrop-blur-md border border-indigo-500/50 rounded-2xl px-3.5 py-2 shadow-2xl transition animate-in fade-in slide-in-from-bottom-2"
             >
               <p className="text-[11px] font-semibold text-indigo-400">{toastMsg.senderName}</p>
               <p className="text-xs text-zinc-100 truncate">
