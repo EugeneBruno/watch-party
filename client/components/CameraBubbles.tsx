@@ -1,0 +1,359 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import Peer, { MediaConnection } from 'peerjs';
+import { Video, VideoOff, Mic, MicOff, Eye, EyeOff } from 'lucide-react';
+import { getSocket } from '@/lib/socket';
+
+interface User {
+  socketId: string;
+  name: string;
+  isHost: boolean;
+  cameraPeerId?: string | null;
+  cameraEnabled?: boolean;
+  micEnabled?: boolean;
+}
+
+interface RemoteCam {
+  socketId: string;
+  name: string;
+  stream: MediaStream;
+  micEnabled: boolean;
+}
+
+interface CameraBubblesProps {
+  roomId: string;
+  users: User[];
+  mySocketId: string;
+}
+
+export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubblesProps) {
+  const [camOn, setCamOn] = useState(false);
+  const [micOn, setMicOn] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [remoteCams, setRemoteCams] = useState<RemoteCam[]>([]);
+
+  const peerRef = useRef<Peer | null>(null);
+  const myCamPeerIdRef = useRef<string | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const callsRef = useRef(new Map<string, MediaConnection>());
+
+  // Initialize a dedicated PeerJS instance just for camera bubbles
+  useEffect(() => {
+    const peer = new Peer({
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.relay.metered.ca:80' },
+          {
+            urls: 'turn:standard.relay.metered.ca:80',
+            username: process.env.NEXT_PUBLIC_TURN_USERNAME || '',
+            credential: process.env.NEXT_PUBLIC_TURN_PASSWORD || '',
+          },
+          {
+            urls: 'turn:standard.relay.metered.ca:443?transport=tcp',
+            username: process.env.NEXT_PUBLIC_TURN_USERNAME || '',
+            credential: process.env.NEXT_PUBLIC_TURN_PASSWORD || '',
+          },
+        ],
+      },
+    });
+
+    peer.on('open', (id) => {
+      myCamPeerIdRef.current = id;
+    });
+
+    // Answer incoming camera calls from other room members
+    peer.on('call', (call) => {
+      if (call.metadata?.type !== 'camera') return;
+      const callerSocketId = call.metadata?.socketId as string;
+      const callerName = (call.metadata?.userName as string) || 'Guest';
+
+      call.answer(localStreamRef.current || undefined);
+
+      call.on('stream', (stream) => {
+        setRemoteCams((prev) => {
+          const filtered = prev.filter((c) => c.socketId !== callerSocketId);
+          return [
+            ...filtered,
+            {
+              socketId: callerSocketId,
+              name: callerName,
+              stream,
+              micEnabled: Boolean(call.metadata?.micEnabled),
+            },
+          ];
+        });
+      });
+
+      call.on('close', () => {
+        setRemoteCams((prev) => prev.filter((c) => c.socketId !== callerSocketId));
+      });
+
+      callsRef.current.set(callerSocketId, call);
+    });
+
+    peerRef.current = peer;
+
+    return () => {
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      callsRef.current.forEach((c) => c.close());
+      callsRef.current.clear();
+      peer.destroy();
+    };
+  }, []);
+
+  // Listen for other users turning their camera/mic on or off
+  useEffect(() => {
+    const socket = getSocket();
+
+    const handleCameraUpdate = ({
+      socketId,
+      userName,
+      cameraPeerId,
+      cameraEnabled,
+      micEnabled,
+    }: {
+      socketId: string;
+      userName: string;
+      cameraPeerId: string | null;
+      cameraEnabled: boolean;
+      micEnabled: boolean;
+    }) => {
+      if (!cameraEnabled || !cameraPeerId) {
+        callsRef.current.get(socketId)?.close();
+        callsRef.current.delete(socketId);
+        setRemoteCams((prev) => prev.filter((c) => c.socketId !== socketId));
+        return;
+      }
+
+      // If we also have our camera on, call them so both streams connect
+      setRemoteCams((prev) =>
+        prev.map((c) => (c.socketId === socketId ? { ...c, micEnabled } : c))
+      );
+
+      if (localStreamRef.current && peerRef.current && !callsRef.current.has(socketId)) {
+        const call = peerRef.current.call(cameraPeerId, localStreamRef.current, {
+          metadata: {
+            type: 'camera',
+            socketId: mySocketId,
+            userName: users.find((u) => u.socketId === mySocketId)?.name || 'Guest',
+            micEnabled: micOn,
+          },
+        });
+        call.on('stream', (stream) => {
+          setRemoteCams((prev) => {
+            const filtered = prev.filter((c) => c.socketId !== socketId);
+            return [...filtered, { socketId, name: userName, stream, micEnabled }];
+          });
+        });
+        callsRef.current.set(socketId, call);
+      }
+    };
+
+    const handleUserLeft = ({ socketId }: { socketId: string }) => {
+      callsRef.current.get(socketId)?.close();
+      callsRef.current.delete(socketId);
+      setRemoteCams((prev) => prev.filter((c) => c.socketId !== socketId));
+    };
+
+    socket.on('user_camera_updated', handleCameraUpdate);
+    socket.on('user_left', handleUserLeft);
+    return () => {
+      socket.off('user_camera_updated', handleCameraUpdate);
+      socket.off('user_left', handleUserLeft);
+    };
+  }, [mySocketId, users, micOn]);
+
+  // Attach local stream to preview element
+  useEffect(() => {
+    if (localVideoRef.current && localStreamRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current;
+    }
+  }, [camOn, collapsed]);
+
+  const toggleCamera = async () => {
+    const socket = getSocket();
+
+    if (camOn) {
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+      setCamOn(false);
+      setMicOn(false);
+      socket.emit('camera_state_changed', {
+        roomId,
+        cameraPeerId: null,
+        enabled: false,
+        micEnabled: false,
+      });
+      return;
+    }
+
+    try {
+      // Low bitrate/resolution to protect mobile battery & TURN quota
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 320, max: 480 },
+          height: { ideal: 240, max: 360 },
+          frameRate: { ideal: 15, max: 20 },
+          facingMode: 'user',
+        },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+        },
+      });
+
+      // Mute mic by default to prevent movie audio echo
+      stream.getAudioTracks().forEach((t) => (t.enabled = false));
+      localStreamRef.current = stream;
+      setCamOn(true);
+      setMicOn(false);
+
+      socket.emit('camera_state_changed', {
+        roomId,
+        cameraPeerId: myCamPeerIdRef.current,
+        enabled: true,
+        micEnabled: false,
+      });
+
+      // Call any existing peers who already have their cameras turned on
+      const myName = users.find((u) => u.socketId === mySocketId)?.name || 'Guest';
+      users.forEach((u) => {
+        if (u.socketId === mySocketId || !u.cameraEnabled || !u.cameraPeerId) return;
+        if (!peerRef.current) return;
+        const call = peerRef.current.call(u.cameraPeerId, stream, {
+          metadata: {
+            type: 'camera',
+            socketId: mySocketId,
+            userName: myName,
+            micEnabled: false,
+          },
+        });
+        call.on('stream', (remoteStream) => {
+          setRemoteCams((prev) => {
+            const filtered = prev.filter((c) => c.socketId !== u.socketId);
+            return [
+              ...filtered,
+              {
+                socketId: u.socketId,
+                name: u.name,
+                stream: remoteStream,
+                micEnabled: Boolean(u.micEnabled),
+              },
+            ];
+          });
+        });
+        callsRef.current.set(u.socketId, call);
+      });
+    } catch {
+      alert('Camera permission is needed to share your video bubble.');
+    }
+  };
+
+  const toggleMic = () => {
+    if (!localStreamRef.current) return;
+    const next = !micOn;
+    localStreamRef.current.getAudioTracks().forEach((t) => (t.enabled = next));
+    setMicOn(next);
+    getSocket().emit('camera_state_changed', {
+      roomId,
+      cameraPeerId: myCamPeerIdRef.current,
+      enabled: camOn,
+      micEnabled: next,
+    });
+  };
+
+  const hasAnyCam = camOn || remoteCams.length > 0;
+
+  return (
+    <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-col-reverse items-start gap-2">
+      {/* Compact Camera Controls Pill */}
+      <div className="pointer-events-auto flex items-center gap-1.5 bg-zinc-900/80 backdrop-blur-md border border-zinc-700/70 rounded-full p-1 shadow-lg">
+        <button
+          type="button"
+          onClick={toggleCamera}
+          aria-label={camOn ? 'Turn camera off' : 'Turn camera on'}
+          className={`p-1.5 rounded-full transition ${
+            camOn ? 'bg-indigo-600 text-white' : 'text-zinc-300 hover:bg-zinc-800'
+          }`}
+        >
+          {camOn ? <Video className="w-3.5 h-3.5" /> : <VideoOff className="w-3.5 h-3.5" />}
+        </button>
+
+        {camOn && (
+          <button
+            type="button"
+            onClick={toggleMic}
+            aria-label={micOn ? 'Mute mic' : 'Unmute mic'}
+            className={`p-1.5 rounded-full transition ${
+              micOn ? 'bg-emerald-600 text-white' : 'text-zinc-300 hover:bg-zinc-800'
+            }`}
+          >
+            {micOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+          </button>
+        )}
+
+        {hasAnyCam && (
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? 'Show cameras' : 'Hide cameras'}
+            className="p-1.5 rounded-full text-zinc-300 hover:bg-zinc-800 transition"
+          >
+            {collapsed ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+          </button>
+        )}
+      </div>
+
+      {/* Collapsible Video Bubbles */}
+      {hasAnyCam && !collapsed && (
+        <div className="pointer-events-auto flex flex-wrap gap-2">
+          {camOn && (
+            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-indigo-500/80 bg-zinc-950 shadow-xl">
+              <video
+                ref={localVideoRef}
+                autoPlay
+                muted
+                playsInline
+                className="w-full h-full object-cover scale-x-[-1]"
+              />
+              <span className="absolute bottom-1 left-1.5 text-[9px] font-medium bg-black/60 text-white px-1.5 py-0.5 rounded-full">
+                You
+              </span>
+            </div>
+          )}
+
+          {remoteCams.map((cam) => (
+            <RemoteCamBubble key={cam.socketId} cam={cam} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RemoteCamBubble({ cam }: { cam: RemoteCam }) {
+  const ref = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    if (ref.current) {
+      ref.current.srcObject = cam.stream;
+    }
+  }, [cam.stream]);
+
+  return (
+    <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-zinc-700 bg-zinc-950 shadow-xl">
+      <video
+        ref={ref}
+        autoPlay
+        playsInline
+        muted={!cam.micEnabled}
+        className="w-full h-full object-cover"
+      />
+      <span className="absolute bottom-1 left-1.5 text-[9px] font-medium bg-black/60 text-white px-1.5 py-0.5 rounded-full truncate max-w-[85%]">
+        {cam.name}
+      </span>
+    </div>
+  );
+}

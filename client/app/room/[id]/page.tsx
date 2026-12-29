@@ -7,6 +7,7 @@ import YouTubePlayer from '@/components/YouTubePlayer';
 import ScreenSharePlayer from '@/components/ScreenSharePlayer';
 import RoomSkeleton from '@/components/RoomSkeleton';
 import VoiceNoteBubble from '@/components/VoiceNoteBubble';
+import CameraBubbles from '@/components/CameraBubbles';
 import { getSocket } from '@/lib/socket';
 
 interface User {
@@ -507,6 +508,7 @@ function RoomContent() {
               isMobileLandscape={isMobileLandscape}
             />
           )}
+          <CameraBubbles roomId={roomId} users={users} mySocketId={mySocketId} />
 
           {/* Floating Emoji Reactions */}
           <div className="pointer-events-none absolute bottom-4 right-6 flex flex-col items-end gap-1 z-20">

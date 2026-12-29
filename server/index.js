@@ -287,6 +287,26 @@ io.on('connection', (socket) => {
   socket.on('screen_share_stopped', ({ roomId }) => {
     socket.to(roomId).emit('host_stopped_screen');
   });
+  
+  // 13. Camera Bubbles: Track separate PeerJS ID for optional cameras
+  socket.on('camera_state_changed', ({ roomId, cameraPeerId, enabled, micEnabled }) => {
+    const room = rooms.get(roomId);
+    if (!room) return;
+    const user = room.users.find((u) => u.socketId === socket.id);
+    if (!user) return;
+
+    user.cameraPeerId = enabled ? cameraPeerId : null;
+    user.cameraEnabled = Boolean(enabled);
+    user.micEnabled = Boolean(micEnabled);
+
+    socket.to(roomId).emit('user_camera_updated', {
+      socketId: socket.id,
+      userName: user.name,
+      cameraPeerId: user.cameraPeerId,
+      cameraEnabled: user.cameraEnabled,
+      micEnabled: user.micEnabled,
+    });
+  });
 });
 
 server.listen(PORT, () => {
