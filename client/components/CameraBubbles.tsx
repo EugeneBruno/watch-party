@@ -61,6 +61,7 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
 
     peer.on('open', (id) => {
       myCamPeerIdRef.current = id;
+      getSocket().emit('register_camera_peer', { roomId, cameraPeerId: id });
     });
 
     // Answer incoming camera calls from other room members
@@ -217,10 +218,10 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
         micEnabled: false,
       });
 
-      // Call any existing peers who already have their cameras turned on
+      // Call any peers who already have their cameras turned on
       const myName = users.find((u) => u.socketId === mySocketId)?.name || 'Guest';
       users.forEach((u) => {
-        if (u.socketId === mySocketId || !u.cameraEnabled || !u.cameraPeerId) return;
+        if (u.socketId === mySocketId || !u.cameraPeerId) return;
         if (!peerRef.current) return;
         const call = peerRef.current.call(u.cameraPeerId, stream, {
           metadata: {

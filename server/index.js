@@ -307,6 +307,20 @@ io.on('connection', (socket) => {
       micEnabled: user.micEnabled,
     });
   });
+
+  // 13b. Register camera PeerJS ID even when camera is OFF (allows receive-only viewing)
+  socket.on('register_camera_peer', ({ roomId, cameraPeerId }) => {
+    const room = rooms.get(roomId);
+    if (!room || !cameraPeerId) return;
+    const user = room.users.find((u) => u.socketId === socket.id);
+    if (!user) return;
+    user.cameraPeerId = cameraPeerId;
+    socket.to(roomId).emit('camera_peer_registered', {
+      socketId: socket.id,
+      cameraPeerId,
+      userName: user.name,
+    });
+  });
 });
 
 server.listen(PORT, () => {
