@@ -25,9 +25,15 @@ interface CameraBubblesProps {
   roomId: string;
   users: User[];
   mySocketId: string;
+  isMobileLandscape?: boolean;
 }
 
-export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubblesProps) {
+export default function CameraBubbles({
+  roomId,
+  users,
+  mySocketId,
+  isMobileLandscape = false,
+}: CameraBubblesProps) {
   const [camOn, setCamOn] = useState(false);
   const [micOn, setMicOn] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -99,6 +105,7 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
 
       call.on('close', () => {
         setRemoteCams((prev) => prev.filter((c) => c.socketId !== callerSocketId));
+        callsRef.current.delete(callerSocketId);
       });
 
       callsRef.current.set(callerSocketId, call);
@@ -150,6 +157,10 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
             ];
           });
         });
+        call.on('close', () => {
+          setRemoteCams((prev) => prev.filter((c) => c.socketId !== socketId));
+          callsRef.current.delete(socketId);
+        });
         callsRef.current.set(socketId, call);
       }
     };
@@ -172,9 +183,12 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
       }
 
       if (!cameraEnabled || !cameraPeerId) {
-        callsRef.current.get(socketId)?.close();
-        callsRef.current.delete(socketId);
         setRemoteCams((prev) => prev.filter((c) => c.socketId !== socketId));
+        // Only close the call if we aren't actively sending our own camera to them
+        if (!localStreamRef.current) {
+          callsRef.current.get(socketId)?.close();
+          callsRef.current.delete(socketId);
+        }
         return;
       }
 
@@ -196,6 +210,10 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
             const filtered = prev.filter((c) => c.socketId !== socketId);
             return [...filtered, { socketId, name: userName, stream, micEnabled }];
           });
+        });
+        call.on('close', () => {
+          setRemoteCams((prev) => prev.filter((c) => c.socketId !== socketId));
+          callsRef.current.delete(socketId);
         });
         callsRef.current.set(socketId, call);
       }
@@ -235,7 +253,7 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
       setMicOn(false);
       socket.emit('camera_state_changed', {
         roomId,
-        cameraPeerId: null,
+        cameraPeerId: myCamPeerIdRef.current,
         enabled: false,
         micEnabled: false,
       });
@@ -274,6 +292,13 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
       const myName = users.find((u) => u.socketId === mySocketId)?.name || 'Guest';
       camPeersRef.current.forEach(({ peerId, name }, targetSocketId) => {
         if (!peerRef.current) return;
+
+        // Clean up any stale call before opening a fresh one so tracks always connect
+        if (callsRef.current.has(targetSocketId)) {
+          callsRef.current.get(targetSocketId)?.close();
+          callsRef.current.delete(targetSocketId);
+        }
+
         const call = peerRef.current.call(peerId, stream, {
           metadata: {
             type: 'camera',
@@ -290,6 +315,10 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
               { socketId: targetSocketId, name, stream: remoteStream, micEnabled: false },
             ];
           });
+        });
+        call.on('close', () => {
+          setRemoteCams((prev) => prev.filter((c) => c.socketId !== targetSocketId));
+          callsRef.current.delete(targetSocketId);
         });
         callsRef.current.set(targetSocketId, call);
       });
@@ -313,10 +342,16 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
 
   const hasAnyCam = camOn || remoteCams.length > 0;
 
+  // On mobile portrait: clean horizontal bar below the reaction bar (never covers the movie)
+  // On desktop (lg:) and mobile landscape: floating bottom-left overlay
+  const wrapperClass = isMobileLandscape
+    ? 'pointer-events-none absolute bottom-3 left-3 z-20 flex flex-col-reverse items-start gap-2'
+    : 'pointer-events-auto lg:pointer-events-none flex items-center gap-2 px-3 py-2 bg-zinc-900/60 border-t border-zinc-800 shrink-0 overflow-x-auto lg:border-t-0 lg:bg-transparent lg:p-0 lg:overflow-visible lg:absolute lg:bottom-14 lg:left-3 lg:z-20 lg:flex-col-reverse lg:items-start';
+
   return (
-    <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-col-reverse items-start gap-2">
+    <div className={wrapperClass}>
       {/* Compact Camera Controls Pill */}
-      <div className="pointer-events-auto flex items-center gap-1.5 bg-zinc-900/80 backdrop-blur-md border border-zinc-700/70 rounded-full p-1 shadow-lg">
+      <div className="pointer-events-auto flex items-center gap-1.5 bg-zinc-900/80 backdrop-blur-md border border-zinc-700/70 rounded-full p-1 shadow-lg shrink-0">
         <button
           type="button"
           onClick={toggleCamera}
@@ -355,9 +390,9 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
 
       {/* Collapsible Video Bubbles */}
       {hasAnyCam && !collapsed && (
-        <div className="pointer-events-auto flex flex-wrap gap-2">
+        <div className="pointer-events-auto flex items-center lg:flex-wrap gap-2">
           {camOn && (
-            <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-indigo-500/80 bg-zinc-950 shadow-xl">
+            <div className="relative w-14 h-14 sm:w-16 sm:h-16 lg:w-24 lg:h-24 rounded-2xl overflow-hidden border-2 border-indigo-500/80 bg-zinc-950 shadow-xl shrink-0">
               <video
                 ref={localVideoRef}
                 autoPlay
@@ -365,7 +400,7 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
                 playsInline
                 className="w-full h-full object-cover scale-x-[-1]"
               />
-              <span className="absolute bottom-1 left-1.5 text-[9px] font-medium bg-black/60 text-white px-1.5 py-0.5 rounded-full">
+              <span className="absolute bottom-0.5 left-1 lg:bottom-1 lg:left-1.5 text-[9px] font-medium bg-black/60 text-white px-1.5 py-0.5 rounded-full">
                 You
               </span>
             </div>
@@ -390,7 +425,7 @@ function RemoteCamBubble({ cam }: { cam: RemoteCam }) {
   }, [cam.stream]);
 
   return (
-    <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-zinc-700 bg-zinc-950 shadow-xl">
+    <div className="relative w-14 h-14 sm:w-16 sm:h-16 lg:w-24 lg:h-24 rounded-2xl overflow-hidden border-2 border-zinc-700 bg-zinc-950 shadow-xl shrink-0">
       <video
         ref={ref}
         autoPlay
@@ -398,7 +433,7 @@ function RemoteCamBubble({ cam }: { cam: RemoteCam }) {
         muted={!cam.micEnabled}
         className="w-full h-full object-cover"
       />
-      <span className="absolute bottom-1 left-1.5 text-[9px] font-medium bg-black/60 text-white px-1.5 py-0.5 rounded-full truncate max-w-[85%]">
+      <span className="absolute bottom-0.5 left-1 lg:bottom-1 lg:left-1.5 text-[9px] font-medium bg-black/60 text-white px-1.5 py-0.5 rounded-full truncate max-w-[85%]">
         {cam.name}
       </span>
     </div>

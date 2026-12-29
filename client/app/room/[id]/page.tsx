@@ -508,7 +508,7 @@ function RoomContent() {
               isMobileLandscape={isMobileLandscape}
             />
           )}
-          <CameraBubbles roomId={roomId} users={users} mySocketId={mySocketId} />
+          
 
           {/* Floating Emoji Reactions */}
           <div className="pointer-events-none absolute bottom-4 right-6 flex flex-col items-end gap-1 z-20">
@@ -571,6 +571,7 @@ function RoomContent() {
             ))}
           </div>
         )}
+        <CameraBubbles roomId={roomId} users={users} mySocketId={mySocketId} isMobileLandscape={isMobileLandscape} />
       </section>
 
       {/* CHAT SIDEBAR: Inline on portrait/desktop, slide-over right drawer in mobile landscape */}
