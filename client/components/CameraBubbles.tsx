@@ -38,6 +38,16 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
   const localStreamRef = useRef<MediaStream | null>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const callsRef = useRef(new Map<string, MediaConnection>());
+  const camPeersRef = useRef(new Map<string, { peerId: string; name: string }>());
+
+  // Sync any existing cameraPeerIds from the users prop
+  useEffect(() => {
+    users.forEach((u) => {
+      if (u.socketId !== mySocketId && u.cameraPeerId) {
+        camPeersRef.current.set(u.socketId, { peerId: u.cameraPeerId, name: u.name });
+      }
+    });
+  }, [users, mySocketId]);
 
   // Initialize a dedicated PeerJS instance just for camera bubbles
   useEffect(() => {
@@ -64,7 +74,7 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
       getSocket().emit('register_camera_peer', { roomId, cameraPeerId: id });
     });
 
-    // Answer incoming camera calls from other room members
+    // Answer incoming camera calls from other room members (even if our own camera is off)
     peer.on('call', (call) => {
       if (call.metadata?.type !== 'camera') return;
       const callerSocketId = call.metadata?.socketId as string;
@@ -102,11 +112,47 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
       callsRef.current.clear();
       peer.destroy();
     };
-  }, []);
+  }, [roomId]);
 
-  // Listen for other users turning their camera/mic on or off
+  // Listen for peers registering their cameraPeerId or toggling camera/mic
   useEffect(() => {
     const socket = getSocket();
+
+    const handlePeerRegistered = ({
+      socketId,
+      cameraPeerId,
+      userName,
+    }: {
+      socketId: string;
+      cameraPeerId: string;
+      userName: string;
+    }) => {
+      if (socketId === mySocketId || !cameraPeerId) return;
+      camPeersRef.current.set(socketId, { peerId: cameraPeerId, name: userName });
+
+      // If our camera is already ON when a new user registers, call them immediately
+      if (localStreamRef.current && peerRef.current && !callsRef.current.has(socketId)) {
+        const myName = users.find((u) => u.socketId === mySocketId)?.name || 'Guest';
+        const call = peerRef.current.call(cameraPeerId, localStreamRef.current, {
+          metadata: {
+            type: 'camera',
+            socketId: mySocketId,
+            userName: myName,
+            micEnabled: micOn,
+          },
+        });
+        call.on('stream', (remoteStream) => {
+          setRemoteCams((prev) => {
+            const filtered = prev.filter((c) => c.socketId !== socketId);
+            return [
+              ...filtered,
+              { socketId, name: userName, stream: remoteStream, micEnabled: false },
+            ];
+          });
+        });
+        callsRef.current.set(socketId, call);
+      }
+    };
 
     const handleCameraUpdate = ({
       socketId,
@@ -121,6 +167,10 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
       cameraEnabled: boolean;
       micEnabled: boolean;
     }) => {
+      if (cameraPeerId && socketId !== mySocketId) {
+        camPeersRef.current.set(socketId, { peerId: cameraPeerId, name: userName });
+      }
+
       if (!cameraEnabled || !cameraPeerId) {
         callsRef.current.get(socketId)?.close();
         callsRef.current.delete(socketId);
@@ -128,7 +178,6 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
         return;
       }
 
-      // If we also have our camera on, call them so both streams connect
       setRemoteCams((prev) =>
         prev.map((c) => (c.socketId === socketId ? { ...c, micEnabled } : c))
       );
@@ -153,14 +202,17 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
     };
 
     const handleUserLeft = ({ socketId }: { socketId: string }) => {
+      camPeersRef.current.delete(socketId);
       callsRef.current.get(socketId)?.close();
       callsRef.current.delete(socketId);
       setRemoteCams((prev) => prev.filter((c) => c.socketId !== socketId));
     };
 
+    socket.on('camera_peer_registered', handlePeerRegistered);
     socket.on('user_camera_updated', handleCameraUpdate);
     socket.on('user_left', handleUserLeft);
     return () => {
+      socket.off('camera_peer_registered', handlePeerRegistered);
       socket.off('user_camera_updated', handleCameraUpdate);
       socket.off('user_left', handleUserLeft);
     };
@@ -218,12 +270,11 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
         micEnabled: false,
       });
 
-      // Call any peers who already have their cameras turned on
+      // Call every other peer registered in camPeersRef (even if their camera is OFF)
       const myName = users.find((u) => u.socketId === mySocketId)?.name || 'Guest';
-      users.forEach((u) => {
-        if (u.socketId === mySocketId || !u.cameraPeerId) return;
+      camPeersRef.current.forEach(({ peerId, name }, targetSocketId) => {
         if (!peerRef.current) return;
-        const call = peerRef.current.call(u.cameraPeerId, stream, {
+        const call = peerRef.current.call(peerId, stream, {
           metadata: {
             type: 'camera',
             socketId: mySocketId,
@@ -233,19 +284,14 @@ export default function CameraBubbles({ roomId, users, mySocketId }: CameraBubbl
         });
         call.on('stream', (remoteStream) => {
           setRemoteCams((prev) => {
-            const filtered = prev.filter((c) => c.socketId !== u.socketId);
+            const filtered = prev.filter((c) => c.socketId !== targetSocketId);
             return [
               ...filtered,
-              {
-                socketId: u.socketId,
-                name: u.name,
-                stream: remoteStream,
-                micEnabled: Boolean(u.micEnabled),
-              },
+              { socketId: targetSocketId, name, stream: remoteStream, micEnabled: false },
             ];
           });
         });
-        callsRef.current.set(u.socketId, call);
+        callsRef.current.set(targetSocketId, call);
       });
     } catch {
       alert('Camera permission is needed to share your video bubble.');
